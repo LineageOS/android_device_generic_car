@@ -55,6 +55,6 @@
     <item target="dimen/car_ui_toolbar_margin" value="@dimen/car_ui_toolbar_margin"/>
         <item target="dimen/car_ui_toolbar_logo_margin" value="@dimen/car_ui_toolbar_logo_margin"/>
 
-    <item target="color/car_ui_text_color_primary" value="@color/car_ui_text_color_primary"/>
+
 
 </overlay>
