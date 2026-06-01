@@ -1,0 +1,17 @@
+# TODO(b/513458623): Remove this list. Do not add any new entries.
+app/PartnerBookmarksProvider/PartnerBookmarksProvider.apk
+app/PartnerBookmarksProvider/oat/x86_64/PartnerBookmarksProvider.odex
+app/PartnerBookmarksProvider/oat/x86_64/PartnerBookmarksProvider.vdex
+app/Stk/Stk.apk
+app/Stk/oat/x86_64/Stk.odex
+app/Stk/oat/x86_64/Stk.vdex
+priv-app/DynamicSystemInstallationService/DynamicSystemInstallationService.apk
+priv-app/DynamicSystemInstallationService/oat/x86_64/DynamicSystemInstallationService.odex
+priv-app/DynamicSystemInstallationService/oat/x86_64/DynamicSystemInstallationService.vdex
+etc/permissions/android.software.live_wallpaper.xml
+priv-app/LiveWallpapersPicker/LiveWallpapersPicker.apk
+priv-app/LiveWallpapersPicker/oat/x86_64/LiveWallpapersPicker.odex
+priv-app/LiveWallpapersPicker/oat/x86_64/LiveWallpapersPicker.vdex
+priv-app/Tag/Tag.apk
+priv-app/Tag/oat/x86_64/Tag.odex
+priv-app/Tag/oat/x86_64/Tag.vdex
