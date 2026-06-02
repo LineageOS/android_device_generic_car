@@ -37,9 +37,8 @@ $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit_only.mk)
 $(call inherit-product, packages/services/Car/car_product/build/car_generic_system.mk)
 
 ifeq ($(TARGET_PRODUCT),sdk_car_arm64)
-PRODUCT_TEMP_SYSTEM_DIFF_ALLOWLIST := device/generic/car/sdk_car_temp_allowlist.txt
 PRODUCT_SOONG_DEFINED_SYSTEM_IMAGE := system_image_sdk_car
-USE_SOONG_DEFINED_SYSTEM_IMAGE := false
+USE_SOONG_DEFINED_SYSTEM_IMAGE := true
 endif
 
 PRODUCT_ENFORCE_ARTIFACT_PATH_REQUIREMENTS := strict
