@@ -70,6 +70,7 @@ class VehicleEmulator final : public V2_0::impl::MessageProcessor {
     EmulatedVehicleHardware* mHal;
     std::unique_ptr<V2_0::impl::MessageSender> mSocketComm;
     std::unique_ptr<V2_0::impl::MessageSender> mPipeComm;
+    std::unique_ptr<V2_0::impl::MessageSender> mVsockComm;
 };
 
 }  // namespace fake
