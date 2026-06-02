@@ -142,6 +142,8 @@ android_filesystem_defaults {
         // From car_generic_system.mk (non-debug)
         "CarRotaryController",
         "DirectRenderingCluster",
+        "RotaryIME",
+        "RotaryPlayground",
     ] + select(product_variable("debuggable"), {
         true: [
             "AdasLocationTestApp",
