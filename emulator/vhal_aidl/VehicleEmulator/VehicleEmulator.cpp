@@ -26,6 +26,7 @@
 #include <IVehicleHardware.h>
 #include <PipeComm.h>
 #include <SocketComm.h>
+#include <VsockComm.h>
 
 namespace android {
 namespace hardware {
@@ -40,6 +41,7 @@ using ::aidl::android::hardware::automotive::vehicle::VehiclePropertyType;
 
 using ::android::hardware::automotive::vehicle::V2_0::impl::SocketComm;
 using ::android::hardware::automotive::vehicle::V2_0::impl::PipeComm;
+using ::android::hardware::automotive::vehicle::V2_0::impl::VsockComm;
 using ::android::hardware::automotive::vehicle::V2_0::impl::MessageSender;
 
 VehicleEmulator::VehicleEmulator(EmulatedVehicleHardware* hal) : mHal(hal) {
@@ -51,6 +53,15 @@ VehicleEmulator::VehicleEmulator(EmulatedVehicleHardware* hal) : mHal(hal) {
         ALOGI("Starting PipeComm");
         mPipeComm = std::make_unique<PipeComm>(this);
         mPipeComm->start();
+
+        ALOGI("Starting VsockComm");
+        mVsockComm = std::make_unique<VsockComm>(this);
+        mVsockComm->start();
+
+        // Send all initial property values to the host
+        for (const auto& prop : mHal->getAllProperties()) {
+            doSetValueFromClient(*prop);
+        }
     }
 }
 
@@ -65,6 +76,9 @@ VehicleEmulator::~VehicleEmulator() {
     if (mPipeComm) {
         mPipeComm->stop();
     }
+    if (mVsockComm) {
+        mVsockComm->stop();
+    }
 }
 
 /**
@@ -72,6 +86,7 @@ VehicleEmulator::~VehicleEmulator() {
  * changed.
  */
 void VehicleEmulator::doSetValueFromClient(const VehiclePropValue& propValue) {
+    ALOGV("doSetValueFromClient: propId = %d", propValue.prop);
     vhal_proto::EmulatorMessage msg;
     vhal_proto::VehiclePropValue* val = msg.add_value();
     populateProtoVehiclePropValue(propValue, val);
@@ -81,6 +96,9 @@ void VehicleEmulator::doSetValueFromClient(const VehiclePropValue& propValue) {
     mSocketComm->sendMessage(msg);
     if (mPipeComm) {
         mPipeComm->sendMessage(msg);
+    }
+    if (mVsockComm) {
+        mVsockComm->sendMessage(msg);
     }
 }
 
@@ -220,6 +238,9 @@ void VehicleEmulator::doSetProperty(const VehicleEmulator::EmulatorMessage& rxMs
     }
 
     auto result = mHal->setValue(val);
+    if (result.ok()) {
+        doSetValueFromClient(val);
+    }
     respMsg->set_status(result.ok() ? vhal_proto::RESULT_OK : vhal_proto::ERROR_INVALID_PROPERTY);
 }
 
