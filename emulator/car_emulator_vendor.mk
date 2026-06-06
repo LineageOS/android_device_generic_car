@@ -59,7 +59,7 @@ PRODUCT_PACKAGES += \
     android.hardware.automotive.ivn@V1-default-service
 
 # Set car power policy daemon connect to VHAL timeout to 60s for emulator (default is 5s).
-PRODUCT_SYSTEM_PROPERTIES += cppd.connectvhal.Timeoutmillis=60000
+PRODUCT_PRODUCT_PROPERTIES += cppd.connectvhal.Timeoutmillis=60000
 
 # Copy car_core_hardware and overwrite handheld_core_hardware.xml with a disable config.
 # Overwrite goldfish related xml with a disable config.
@@ -99,6 +99,12 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.sensor.gyroscope.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.gyroscope.xml \
     frameworks/native/data/etc/android.hardware.sensor.heading.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.sensor.heading.xml \
 
+ifeq (true,$(ENABLE_EMULATOR_USB_HOST))
+# USB Host mode
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.usb.host.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.usb.host.xml
+endif
+
 # Additional selinux policy
 BOARD_SEPOLICY_DIRS += device/generic/car/common/sepolicy
 
@@ -136,6 +142,11 @@ $(call inherit-product, device/generic/car/emulator/cluster/cluster-hwserviceman
 endif # BUILD_EMULATOR_CLUSTER_DISPLAY
 endif # EMULATOR_DYNAMIC_MULTIDISPLAY_CONFIG
 
+ifneq (,$(findstring car_cw_,$(TARGET_PRODUCT)))
+  PRODUCT_COPY_FILES += \
+      device/generic/car/emulator/coolwhip-display/display_settings.xml:$(TARGET_COPY_OUT_VENDOR)/etc/display_settings.xml
+endif
+
 # Do no use bluetooth.prop from device/generic/goldfish/product/generic.mk below
 # TARGET_PRODUCT_PROP must be set to *something* so that the check in goldfish's
 # generic.mk will skip over adding the phone-centric Bluetooth properties. Use
@@ -146,10 +157,26 @@ TARGET_PRODUCT_PROP := device/generic/car/emulator/bluetooth/bluetooth.prop
 # Disable biometrics for AAOS emulators
 EMULATOR_VENDOR_NO_BIOMETRICS := true
 
-# Enable Camera for AAOS emulators unless explicitly disabled
-EMULATOR_VENDOR_NO_CAMERA ?= false
-ifeq (false,$(EMULATOR_VENDOR_NO_CAMERA))
+# Enable EmulatedCamera for AAOS emulators
+EMULATOR_VENDOR_NO_CAMERA ?= true
+USE_EMULATED_CAMERA2_HAL_AUTO ?= true
+$(call add_soong_config_namespace,emulated_camera)
+$(call soong_config_set_bool,emulated_camera,use_emulated_camera2_hal_auto,$(USE_EMULATED_CAMERA2_HAL_AUTO))
+
+ifeq ($(USE_EMULATED_CAMERA2_HAL_AUTO), true)
 ENABLE_CAMERA_SERVICE := true
+
+PRODUCT_PACKAGES += com.google.emulated.camera.provider.hal
+
+PRODUCT_COPY_FILES += \
+    frameworks/native/data/etc/android.hardware.camera.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.xml \
+    device/generic/car/emulator/camera/ExampleSharedSessionConfiguration.xml:$(TARGET_COPY_OUT_SYSTEM_EXT)/etc/shared_session_config.xml
+endif
+
+# Enable automotive-specific media profiles for AAOS emulators
+EMULATOR_VENDOR_NO_MEDIA_PROFILES ?= true
+ifeq ($(EMULATOR_VENDOR_NO_MEDIA_PROFILES), true)
+PRODUCT_COPY_FILES += device/generic/car/emulator/media/profiles.xml:$(TARGET_COPY_OUT_VENDOR)/etc/media_profiles_V1_0.xml
 endif
 
 # Goldfish vendor partition configurations

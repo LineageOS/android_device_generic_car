@@ -40,6 +40,7 @@ cc_binary {
         "EmulatorCommConn",
         "EmulatorPipeComm",
         "EmulatorSocketComm",
+        "EmulatorVsockComm",
         "FakeVehicleHardware",
         "VehicleHalProtos",
         "android.hardware.automotive.vehicle@2.0-libproto-native",

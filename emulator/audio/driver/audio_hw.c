@@ -167,7 +167,7 @@ static struct generic_stream_out * get_audio_device(const char *address, const c
         return NULL;
     }
 
-    struct generic_stream_out *out = hashmapGet(device_handle->out_bus_stream_map, address);
+    struct generic_stream_out *out = hashmapGet(device_handle->out_bus_stream_map, (void*)address);
     pthread_mutex_unlock(&lock);
 
     return out;
@@ -215,7 +215,7 @@ static struct pcm_config pcm_config_out = {
 
 static int get_int_value(const struct str_parms *str_parms, const char *key, int *return_value) {
     char value[SIZE_OF_PARSE_BUFFER];
-    int results = str_parms_get_str(str_parms, key, value, SIZE_OF_PARSE_BUFFER);
+    int results = str_parms_get_str((struct str_parms*)str_parms, key, value, SIZE_OF_PARSE_BUFFER);
     if (results >= 0) {
         char *end = NULL;
         errno = 0;
@@ -461,7 +461,7 @@ static void *out_write_worker(void *args) {
         pthread_cond_signal(&out->write_wake);
         pthread_mutex_unlock(&out->lock);
 
-        if (is_zone_selected_to_play(out->dev, zone_id)) {
+        if (is_zone_selected_to_play(&out->dev->device, zone_id)) {
             int write_error = ext_pcm_write(ext_pcm, out->bus_address,
                 buffer, ext_pcm_frames_to_bytes(ext_pcm, frames));
             if (write_error) {
@@ -1028,7 +1028,7 @@ static void *in_read_worker(void *args) {
     return NULL;
 }
 
-static bool address_has_tone_keyword(char * address) {
+static bool address_has_tone_keyword(const char * address) {
     return strstr(address, TONE_ADDRESS_KEYWORD) != NULL;
 }
 
@@ -1249,8 +1249,8 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
         out->is_muted = 0;
         if (address) {
             out->bus_address = calloc(strlen(address) + 1, sizeof(char));
-            strncpy(out->bus_address, address, strlen(address));
-            hashmapPut(adev->out_bus_stream_map, out->bus_address, out);
+            strncpy((char*)out->bus_address, address, strlen(address));
+            hashmapPut(adev->out_bus_stream_map, (void*)out->bus_address, out);
             /* TODO: read struct audio_gain from audio_policy_configuration */
             out->gain_stage = (struct audio_gain) {
                 .min_value = -3200,
@@ -1292,8 +1292,8 @@ static void adev_close_output_stream(struct audio_hw_device *dev,
     audio_vbuffer_destroy(&out->buffer);
 
     if (out->bus_address) {
-        hashmapRemove(adev->out_bus_stream_map, out->bus_address);
-        free(out->bus_address);
+        hashmapRemove(adev->out_bus_stream_map, (void*)out->bus_address);
+        free((char*)out->bus_address);
     }
     free(stream);
 }
@@ -1397,7 +1397,7 @@ static void adev_close_input_stream(struct audio_hw_device *dev,
     }
 
     if (in->bus_address) {
-        free(in->bus_address);
+        free((char*)in->bus_address);
     }
 
     pthread_mutex_destroy(&in->lock);
@@ -1413,8 +1413,8 @@ static void increase_next_tone_frequency(struct generic_audio_device *adev) {
 }
 
 static int create_or_fetch_tone_frequency(struct generic_audio_device *adev,
-        char *address, int update_frequency) {
-    int *frequency = hashmapGet(adev->in_bus_tone_frequency_map, address);
+        const char *address, int update_frequency) {
+    int *frequency = hashmapGet(adev->in_bus_tone_frequency_map, (void*)address);
     if (frequency == NULL) {
         frequency = calloc(1, sizeof(int));
         *frequency = update_frequency;
@@ -1520,7 +1520,7 @@ static int adev_set_audio_port_config(struct audio_hw_device *dev,
     int ret = 0;
     struct generic_audio_device *adev = (struct generic_audio_device *)dev;
     const char *bus_address = config->ext.device.address;
-    struct generic_stream_out *out = hashmapGet(adev->out_bus_stream_map, bus_address);
+    struct generic_stream_out *out = hashmapGet(adev->out_bus_stream_map, (void*)bus_address);
     if (out) {
         pthread_mutex_lock(&out->lock);
         int gainIndex = (config->gain.values[0] - out->gain_stage.min_value) /
