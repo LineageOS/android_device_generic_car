@@ -79,6 +79,9 @@
         <item>1;com.android.systemui.md.passenger.car.rro</item>
         <item>2;com.android.systemui.md.passenger.car.rro</item>
         <item>3;com.android.systemui.md.passenger.car.rro</item>
+        <item>1;com.android.systemui.rro.sample.passenger</item>
+        <item>2;com.android.systemui.rro.sample.passenger</item>
+        <item>3;com.android.systemui.rro.sample.passenger</item>
     </string-array>
 
     <!--
