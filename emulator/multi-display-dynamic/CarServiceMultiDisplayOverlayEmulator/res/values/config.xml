@@ -50,6 +50,10 @@
         <item>2;com.android.systemui.md.passenger.car.rro</item>
         <item>3;com.android.systemui.md.passenger.car.rro</item>
         <item>4;com.android.systemui.md.passenger.car.rro</item>
+        <item>1;com.android.systemui.rro.sample.passenger</item>
+        <item>2;com.android.systemui.rro.sample.passenger</item>
+        <item>3;com.android.systemui.rro.sample.passenger</item>
+        <item>4;com.android.systemui.rro.sample.passenger</item>
     </string-array>
 
     <!-- Enable profile user assignment per each CarOccupantZone for per display android user
