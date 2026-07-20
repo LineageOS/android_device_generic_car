@@ -966,6 +966,7 @@ static void *in_read_worker(void *args) {
     uint8_t *buffer = NULL;
     size_t buffer_frames;
     int buffer_size;
+    int error_count = 0;
 
     bool restart = false;
     bool shutdown = false;
@@ -1020,16 +1021,25 @@ static void *in_read_worker(void *args) {
         int ret = pcm_read(pcm, buffer, pcm_frames_to_bytes(pcm, buffer_frames));
         if (ret != 0) {
             ALOGW("pcm_read failed %s", pcm_get_error(pcm));
+            error_count++;
+            if (error_count >= 5) {
+                ALOGE("pcm_read failed %d times consecutively. Disabling capture.", error_count);
+                pthread_mutex_lock(&in->lock);
+                in->capture_broken = true;
+                in->worker_standby = true;
+                pthread_mutex_unlock(&in->lock);
+            }
             restart = true;
-        }
+        } else {
+            error_count = 0;
+            pthread_mutex_lock(&in->lock);
+            size_t frames_written = audio_vbuffer_write(&in->buffer, buffer, buffer_frames);
+            pthread_mutex_unlock(&in->lock);
 
-        pthread_mutex_lock(&in->lock);
-        size_t frames_written = audio_vbuffer_write(&in->buffer, buffer, buffer_frames);
-        pthread_mutex_unlock(&in->lock);
-
-        if (frames_written != buffer_frames) {
-            ALOGV("in_read_worker only could write %zu / %zu frames",
-                    frames_written, buffer_frames);
+            if (frames_written != buffer_frames) {
+                ALOGV("in_read_worker only could write %zu / %zu frames",
+                        frames_written, buffer_frames);
+            }
         }
     }
     if (buffer) {
@@ -1067,7 +1077,7 @@ static ssize_t in_read(struct audio_stream_in *stream, void *buffer, size_t byte
     adev_get_mic_mute(&adev->device, &mic_mute);
     pthread_mutex_lock(&in->lock);
 
-    if (in->worker_standby) {
+    if (in->worker_standby && !in->capture_broken) {
         in->worker_standby = false;
     }
 
@@ -1077,7 +1087,7 @@ static ssize_t in_read(struct audio_stream_in *stream, void *buffer, size_t byte
 
     is_tone_generator = is_tone_generator_device(in);
     // Tone generators fill the buffer via pseudo_pcm_read directly
-    if (!is_tone_generator) {
+    if (!is_tone_generator && !in->capture_broken) {
         pthread_cond_signal(&in->worker_wake);
     }
 
@@ -1498,6 +1508,7 @@ static int adev_open_input_stream(struct audio_hw_device *dev,
         pthread_cond_init(&in->worker_wake, NULL);
         in->worker_standby = true;
         in->worker_exit = false;
+        in->capture_broken = false;
         pthread_create(&in->worker_thread, NULL, in_read_worker, in);
         set_shortened_thread_name(in->worker_thread, address ? address : "mic");
     }
