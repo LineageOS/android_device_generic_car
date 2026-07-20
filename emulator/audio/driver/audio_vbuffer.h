@@ -17,16 +17,14 @@
 #ifndef AUDIO_VBUFFER_H
 #define AUDIO_VBUFFER_H
 
-#include <pthread.h>
+#include <stdatomic.h>
 
 typedef struct audio_vbuffer {
-  pthread_mutex_t lock;
   uint8_t *data;
   size_t frame_size;
   size_t frame_count;
-  size_t head;
-  size_t tail;
-  size_t live;
+  atomic_size_t head;
+  atomic_size_t tail;
 } audio_vbuffer_t;
 
 int audio_vbuffer_init(audio_vbuffer_t *audio_vbuffer, size_t frame_count,

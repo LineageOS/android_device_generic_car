@@ -477,6 +477,11 @@ static void *out_write_worker(void *args) {
         free(buffer);
     }
 
+    pthread_mutex_lock(&out->lock);
+    out->worker_running = false;
+    pthread_cond_signal(&out->write_wake);
+    pthread_mutex_unlock(&out->lock);
+
     return NULL;
 }
 
@@ -587,14 +592,19 @@ static ssize_t out_write(struct audio_stream_out *stream, const void *buffer, si
 
         bool write_incomplete = true;
         do {
-            frames_written += audio_vbuffer_write(
+            size_t written = audio_vbuffer_write(
                     &out->buffer,
                     (const char *)buffer + frames_written * frame_size,
                     frames - frames_written);
+            frames_written += written;
             pthread_cond_signal(&out->worker_wake);
             write_incomplete = frames_written < frames;
             if (write_incomplete) {
-                // Wait for write worker to consume the buffer
+                if (!out->worker_running) {
+                    ALOGE("out_write:%s: worker thread is not running, discarding remaining %zu frames",
+                          out->bus_address, frames - frames_written);
+                    break;
+                }
                 pthread_cond_wait(&out->write_wake, &out->lock);
             }
         } while (write_incomplete);
@@ -1222,7 +1232,6 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->pcm_config.rate = config->sample_rate;
     out->pcm_config.period_size = out->pcm_config.rate * get_out_period_ms() / 1000;
     out->pcm_config.start_threshold = out->pcm_config.period_count * out->pcm_config.period_size;
-
     out->standby = true;
     out->underrun_position = 0;
     out->underrun_time.tv_sec = 0;
@@ -1238,8 +1247,10 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
             pcm_format_to_bits(out->pcm_config.format) >> 3);
     if (ret == 0) {
         pthread_cond_init(&out->worker_wake, NULL);
+        pthread_cond_init(&out->write_wake, NULL);
         out->worker_standby = true;
         out->worker_exit = false;
+        out->worker_running = true;
 
         out->enabled_channels = BOTH_CHANNELS;
         // For targets where output streams are closed regularly, currently ducked/muted addresses
