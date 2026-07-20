@@ -25,6 +25,7 @@
 #include <aidl/android/hardware/automotive/audiocontrol/MutingInfo.h>
 #include <aidl/android/hardware/automotive/audiocontrol/Reasons.h>
 #include <aidl/android/hardware/audio/common/PlaybackTrackMetadata.h>
+#include <mutex>
 
 #include <aidl/android/media/audio/common/AudioChannelLayout.h>
 #include <aidl/android/media/audio/common/AudioDeviceType.h>
@@ -83,10 +84,7 @@ class AudioControl : public BnAudioControl {
     void setAudioEnabled(bool isEnabled);
 
   private:
-    // This focus listener will only be used by this HAL instance to communicate with
-    // a single instance of CarAudioService. As such, it doesn't have explicit serialization.
-    // If a different AudioControl implementation were to have multiple threads leveraging this
-    // listener, then it should also include mutexes or make the listener atomic.
+    std::mutex mLock;
     std::shared_ptr<IFocusListener> mFocusListener;
 
     /**
