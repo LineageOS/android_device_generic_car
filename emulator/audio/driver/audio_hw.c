@@ -50,7 +50,7 @@
 #define PCM_DEVICE 0
 
 #define DEFAULT_OUT_PERIOD_MS 15
-#define DEFAULT_OUT_PERIOD_COUNT 4
+#define DEFAULT_OUT_PERIOD_COUNT 8
 
 #define DEFAULT_IN_PERIOD_MS 15
 #define DEFAULT_IN_PERIOD_COUNT 4
@@ -477,6 +477,11 @@ static void *out_write_worker(void *args) {
         free(buffer);
     }
 
+    pthread_mutex_lock(&out->lock);
+    out->worker_running = false;
+    pthread_cond_signal(&out->write_wake);
+    pthread_mutex_unlock(&out->lock);
+
     return NULL;
 }
 
@@ -587,14 +592,19 @@ static ssize_t out_write(struct audio_stream_out *stream, const void *buffer, si
 
         bool write_incomplete = true;
         do {
-            frames_written += audio_vbuffer_write(
+            size_t written = audio_vbuffer_write(
                     &out->buffer,
                     (const char *)buffer + frames_written * frame_size,
                     frames - frames_written);
+            frames_written += written;
             pthread_cond_signal(&out->worker_wake);
             write_incomplete = frames_written < frames;
             if (write_incomplete) {
-                // Wait for write worker to consume the buffer
+                if (!out->worker_running) {
+                    ALOGE("out_write:%s: worker thread is not running, discarding remaining %zu frames",
+                          out->bus_address, frames - frames_written);
+                    break;
+                }
                 pthread_cond_wait(&out->write_wake, &out->lock);
             }
         } while (write_incomplete);
@@ -956,6 +966,7 @@ static void *in_read_worker(void *args) {
     uint8_t *buffer = NULL;
     size_t buffer_frames;
     int buffer_size;
+    int error_count = 0;
 
     bool restart = false;
     bool shutdown = false;
@@ -1010,16 +1021,25 @@ static void *in_read_worker(void *args) {
         int ret = pcm_read(pcm, buffer, pcm_frames_to_bytes(pcm, buffer_frames));
         if (ret != 0) {
             ALOGW("pcm_read failed %s", pcm_get_error(pcm));
+            error_count++;
+            if (error_count >= 5) {
+                ALOGE("pcm_read failed %d times consecutively. Disabling capture.", error_count);
+                pthread_mutex_lock(&in->lock);
+                in->capture_broken = true;
+                in->worker_standby = true;
+                pthread_mutex_unlock(&in->lock);
+            }
             restart = true;
-        }
+        } else {
+            error_count = 0;
+            pthread_mutex_lock(&in->lock);
+            size_t frames_written = audio_vbuffer_write(&in->buffer, buffer, buffer_frames);
+            pthread_mutex_unlock(&in->lock);
 
-        pthread_mutex_lock(&in->lock);
-        size_t frames_written = audio_vbuffer_write(&in->buffer, buffer, buffer_frames);
-        pthread_mutex_unlock(&in->lock);
-
-        if (frames_written != buffer_frames) {
-            ALOGV("in_read_worker only could write %zu / %zu frames",
-                    frames_written, buffer_frames);
+            if (frames_written != buffer_frames) {
+                ALOGV("in_read_worker only could write %zu / %zu frames",
+                        frames_written, buffer_frames);
+            }
         }
     }
     if (buffer) {
@@ -1057,7 +1077,7 @@ static ssize_t in_read(struct audio_stream_in *stream, void *buffer, size_t byte
     adev_get_mic_mute(&adev->device, &mic_mute);
     pthread_mutex_lock(&in->lock);
 
-    if (in->worker_standby) {
+    if (in->worker_standby && !in->capture_broken) {
         in->worker_standby = false;
     }
 
@@ -1067,7 +1087,7 @@ static ssize_t in_read(struct audio_stream_in *stream, void *buffer, size_t byte
 
     is_tone_generator = is_tone_generator_device(in);
     // Tone generators fill the buffer via pseudo_pcm_read directly
-    if (!is_tone_generator) {
+    if (!is_tone_generator && !in->capture_broken) {
         pthread_cond_signal(&in->worker_wake);
     }
 
@@ -1222,7 +1242,6 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
     out->pcm_config.rate = config->sample_rate;
     out->pcm_config.period_size = out->pcm_config.rate * get_out_period_ms() / 1000;
     out->pcm_config.start_threshold = out->pcm_config.period_count * out->pcm_config.period_size;
-
     out->standby = true;
     out->underrun_position = 0;
     out->underrun_time.tv_sec = 0;
@@ -1238,8 +1257,10 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
             pcm_format_to_bits(out->pcm_config.format) >> 3);
     if (ret == 0) {
         pthread_cond_init(&out->worker_wake, NULL);
+        pthread_cond_init(&out->write_wake, NULL);
         out->worker_standby = true;
         out->worker_exit = false;
+        out->worker_running = true;
 
         out->enabled_channels = BOTH_CHANNELS;
         // For targets where output streams are closed regularly, currently ducked/muted addresses
@@ -1487,6 +1508,7 @@ static int adev_open_input_stream(struct audio_hw_device *dev,
         pthread_cond_init(&in->worker_wake, NULL);
         in->worker_standby = true;
         in->worker_exit = false;
+        in->capture_broken = false;
         pthread_create(&in->worker_thread, NULL, in_read_worker, in);
         set_shortened_thread_name(in->worker_thread, address ? address : "mic");
     }
