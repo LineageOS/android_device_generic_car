@@ -83,7 +83,7 @@ static void *mixer_thread_loop(void *context) {
   unsigned int local_position = 0;
 
   int consecutive_errors = 0;
-  const int MAX_CONSECUTIVE_ERRORS = 3;
+  const int MAX_CONSECUTIVE_ERRORS = 5;
 
   do {
     // 1. Mix Step (under lock)
@@ -126,21 +126,33 @@ static void *mixer_thread_loop(void *context) {
 
         consecutive_errors++;
         if (consecutive_errors >= MAX_CONSECUTIVE_ERRORS) {
-            ALOGW("%s: Too many consecutive errors (%d), attempting to reopen PCM", __func__, consecutive_errors);
-            pthread_mutex_lock(&ext_pcm->lock);
-            if (ext_pcm->pcm) {
-                pcm_close(ext_pcm->pcm);
+            ALOGW("%s: Too many consecutive errors (%d), attempting to recover", __func__, consecutive_errors);
+            bool recovered = false;
+            if (pcm_to_write) {
+                pcm_stop(pcm_to_write);
+                if (pcm_prepare(pcm_to_write) == 0) {
+                    ALOGI("%s: Recovered via pcm_stop + pcm_prepare", __func__);
+                    recovered = true;
+                    ext_pcm->last_error[0] = '\0';
+                }
             }
-            ext_pcm->pcm = pcm_open(ext_pcm->card, ext_pcm->device, ext_pcm->flags, &ext_pcm->config);
-            if (!pcm_is_ready(ext_pcm->pcm)) {
-                ALOGE("%s: Failed to reopen PCM: %s", __func__, pcm_get_error(ext_pcm->pcm));
-                snprintf(ext_pcm->last_error, sizeof(ext_pcm->last_error),
-                         "reopen failed: %s", pcm_get_error(ext_pcm->pcm));
-            } else {
-                ALOGI("%s: Reopened PCM successfully", __func__);
-                ext_pcm->last_error[0] = '\0';
+            if (!recovered) {
+                ALOGW("%s: Recovery failed or PCM NULL, reopening PCM", __func__);
+                pthread_mutex_lock(&ext_pcm->lock);
+                if (ext_pcm->pcm) {
+                    pcm_close(ext_pcm->pcm);
+                }
+                ext_pcm->pcm = pcm_open(ext_pcm->card, ext_pcm->device, ext_pcm->flags, &ext_pcm->config);
+                if (!pcm_is_ready(ext_pcm->pcm)) {
+                    ALOGE("%s: Failed to reopen PCM: %s", __func__, pcm_get_error(ext_pcm->pcm));
+                    snprintf(ext_pcm->last_error, sizeof(ext_pcm->last_error),
+                             "reopen failed: %s", pcm_get_error(ext_pcm->pcm));
+                } else {
+                    ALOGI("%s: Reopened PCM successfully", __func__);
+                    ext_pcm->last_error[0] = '\0';
+                }
+                pthread_mutex_unlock(&ext_pcm->lock);
             }
-            pthread_mutex_unlock(&ext_pcm->lock);
             consecutive_errors = 0;
         }
         // Backoff sleep to prevent busy loop if hardware is broken
