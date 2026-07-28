@@ -91,7 +91,10 @@ static const char* PROP_KEY_IN_PERIOD_COUNT[2] = {
 
 #define _bool_str(x) ((x)?"true":"false")
 
-static const char * const PROP_KEY_SIMULATE_MULTI_ZONE_AUDIO = "ro.vendor.caremu.audiohal.simulateMultiZoneAudio";
+static const char* PROP_KEY_SIMULATE_MULTI_ZONE_AUDIO[2] = {
+    "ro.boot.vendor.caremu.audiohal.simulateMultiZoneAudio",
+    "ro.vendor.caremu.audiohal.simulateMultiZoneAudio",
+};
 static const char * const AAE_PARAMETER_KEY_FOR_SELECTED_ZONE = "com.android.car.emulator.selected_zone";
 #define PRIMARY_ZONE_ID 0
 #define INVALID_ZONE_ID -1
@@ -113,6 +116,17 @@ static int audio_get_property(const char** keys, size_t num_keys, int32_t defaul
     for (size_t i = 0; i < num_keys; ++i) {
         if (property_get(keys[i], prop_value, NULL) > 0) {
             return property_get_int32(keys[i], default_value);
+        }
+    }
+
+    return default_value;
+}
+
+static bool audio_get_property_bool(const char** keys, size_t num_keys, bool default_value) {
+    static char prop_value[PROP_VALUE_MAX] = {0};
+    for (size_t i = 0; i < num_keys; ++i) {
+        if (property_get(keys[i], prop_value, NULL) > 0) {
+            return property_get_bool(keys[i], default_value);
         }
     }
 
@@ -1279,7 +1293,9 @@ static int adev_open_output_stream(struct audio_hw_device *dev,
                 .step_value = 100,
             };
             out->amplitude_ratio = 1.0;
-            if (property_get_bool(PROP_KEY_SIMULATE_MULTI_ZONE_AUDIO, false)) {
+            if (audio_get_property_bool(PROP_KEY_SIMULATE_MULTI_ZONE_AUDIO,
+                                        ARRAY_SIZE(PROP_KEY_SIMULATE_MULTI_ZONE_AUDIO),
+                                        false)) {
                 out->enabled_channels = strstr(out->bus_address, AUDIO_ZONE_KEYWORD)
                     ? RIGHT_CHANNEL: LEFT_CHANNEL;
                 ALOGD("%s Routing %s to %s channel", __func__,
