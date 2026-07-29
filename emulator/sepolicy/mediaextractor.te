@@ -9,3 +9,8 @@ binder_call(hal_camera_default, mediaserver)
 
 # Allow to find and use Codec2 services (for software decoders)
 hal_client_domain(hal_camera_default, hal_codec2)
+
+# Allow camera HAL and mediaextractor mutual access to memfd buffers to prevent crashes during video streaming.
+allow hal_camera_default mediaextractor:memfd_file { read write getattr map };
+allow mediaextractor hal_camera_default:memfd_file { read write getattr map };
+

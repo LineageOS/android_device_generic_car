@@ -20,9 +20,11 @@ PRODUCT_PACKAGES += \
     android.hardware.health-service.automotive \
     android.hardware.health-service.automotive_recovery \
 
-# Runtime Resource Overlay for Connectivity
+# Runtime Resource Overlay for Connectivity and CarService
 PRODUCT_PACKAGES += \
-    CarConnectivityOverlay
+    CarConnectivityOverlay \
+    CarServiceOverlayGoldfish \
+    SampleRearViewServiceOverlayEmulator
 
 # Allowed packages per user type
 PRODUCT_COPY_FILES += \
