@@ -1,45 +1,79 @@
-# AAOS Skins
+# AAOS Pre-defined Display Configurations & Skins
 
-Each skin demonstrates different device configuration.
+This directory provides standardized display configurations and skins for AAOS (Android Automotive OS) emulators.
 
-## Use skin
-1. locate `<andorid_patch>/out/target/product/emulator_car64_x86_64/config.ini`, path might change depends on board name.
-2. find below code
-```
-skin.name=1408x792
-skin.path=1408x792
-### automotive_landscape start
-; skin.name = automotive_landscape
-; skin.path = <andorid_patch>/device/generic/car/emulator/skins/automotive_landscape
-; hw.initialOrientation = landscape
-### automotive_landscape end
+## Pre-defined Display Configurations
 
-### automotive_large_portrait start
-; skin.name = automotive_large_portrait
-; skin.path = <andorid_patch>/device/generic/car/emulator/skins/automotive_large_portrait
-; hw.initialOrientation = portrait
-### automotive_large_portrait end
+| Preset Name | Resolution | Density | Orientation | Use Case |
+| :--- | :--- | :--- | :--- | :--- |
+| `standard_landscape` | 1280x768 | 160 dpi | Landscape | Standard AAOS IVI display (Default) |
+| `standard_portrait` | 768x1024 | 140 dpi | Portrait | Standard portrait center display |
+| `mid_ultrawide` | 1920x720 | 160 dpi | Landscape | Wide panoramic dashboard |
+| `highres_landscape` | 2000x974 | 200 dpi | Landscape | High-resolution premium landscape |
+| `large_portrait` | 1200x1600 | 180 dpi | Portrait | Large premium portrait center display |
 
-### automotive_ultrawide_cutout start
-; skin.name = automotive_ultrawide_cutout
-; skin.path = <andorid_patch>/device/generic/car/emulator/skins/automotive_ultrawide_cutout
-; hw.initialOrientation = landscape
-### automotive_ultrawide_cutout end
+---
+
+## How to Switch Display Configurations
+
+All display presets work with **a single build** of any AAOS emulator target (e.g. `sdk_car_x86_64`, `sdk_car_arm64`). No rebuild is required.
+
+### Method 1: Using the `launch_car.sh` Helper (Recommended)
+
+Source `launch_car.sh` for bash auto-completion, or run it directly:
+
+```bash
+# Source the Android build environment
+source build/envsetup.sh
+lunch sdk_car_x86_64-trunk_staging-userdebug
+
+# (Optional) Source launch_car.sh to enable TAB auto-completion in your shell:
+source device/generic/car/tools/launch_car.sh
+
+# Launch with High-Res Landscape (includes cluster display automatically)
+launch_car highres_landscape
+
+# Launch with Standard Portrait and clean data
+launch_car standard_portrait -wipe-data
+
+# Launch without secondary cluster display
+launch_car mid_ultrawide -no-cluster
 ```
-3. comment out the original skin
+
+---
+
+### Method 2: Using the `emulator` CLI Directly
+
+Pass `-skindir`, `-skin`, and `-prop qemu.sf.lcd_density`:
+
+```bash
+emulator -skindir device/generic/car/emulator/skins \
+         -skin <preset_name> \
+         -prop qemu.sf.lcd_density=<density>
 ```
-; skin.name=1408x792
-; skin.path=1408x792
+
+Examples:
+```bash
+# Standard Portrait (768x1024, 140 dpi)
+emulator -skindir device/generic/car/emulator/skins -skin standard_portrait -prop qemu.sf.lcd_density=140
+
+# Large Portrait (1200x1600, 180 dpi)
+emulator -skindir device/generic/car/emulator/skins -skin large_portrait -prop qemu.sf.lcd_density=180
 ```
-4. Un-comment desiered skin
-```
-### automotive_ultrawide_cutout start
- skin.name = automotive_ultrawide_cutout
- skin.path = <andorid_patch>/device/generic/car/emulator/skins/automotive_ultrawide_cutout
- hw.initialOrientation = landscape
-### automotive_ultrawide_cutout end
-```
-5. launch emulator again with wipe-data flag
-```
-emulator -wipe-data
+
+---
+
+### Method 3: Live Switching via ADB (Without Restarting)
+
+To dynamically resize the active display of a running emulator:
+
+```bash
+# Switch to Mid Ultrawide
+adb shell wm size 1920x720 && adb shell wm density 160
+
+# Switch to Standard Portrait
+adb shell wm size 768x1024 && adb shell wm density 140
+
+# Reset to default
+adb shell wm size reset && adb shell wm density reset
 ```
