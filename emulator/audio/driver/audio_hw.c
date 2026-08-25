@@ -1030,6 +1030,10 @@ static void *in_read_worker(void *args) {
                 pthread_mutex_unlock(&in->lock);
                 break;
             }
+            int start_err = pcm_start(pcm);
+            if (start_err != 0) {
+                ALOGE("pcm_start failed: %s", pcm_get_error(pcm));
+            }
         }
         pthread_mutex_unlock(&in->lock);
         int ret = pcm_read(pcm, buffer, pcm_frames_to_bytes(pcm, buffer_frames));
