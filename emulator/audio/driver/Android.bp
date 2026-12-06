@@ -30,7 +30,10 @@ soong_config_module_type {
     module_type: "cc_defaults",
     config_namespace: "audio_extn_config",
     bool_variables: ["isHFPEnabled"],
-    properties: ["srcs", "cflags"],
+    properties: [
+        "srcs",
+        "cflags",
+    ],
 }
 
 audio_extn_cc_defaults {
@@ -38,7 +41,7 @@ audio_extn_cc_defaults {
     soong_config_variables: {
         isHFPEnabled: {
             cflags: ["-DHFP_ENABLED"],
-	    srcs: ["audio_extn/hfp.c"],
+            srcs: ["audio_extn/hfp.c"],
         },
     },
 }
@@ -56,16 +59,15 @@ cc_library_shared {
         "ext_pcm.c",
     ],
 
-    include_dirs: ["external/tinyalsa/include"],
     local_include_dirs: ["audio_extn"],
     export_include_dirs: [
-        "include"
+        "include",
     ],
     shared_libs: [
         "libcutils",
         "liblog",
         "libdl",
-        "libtinyalsa",
+        "libtinyalsav2",
     ],
 
     cflags: ["-Wno-unused-parameter"],

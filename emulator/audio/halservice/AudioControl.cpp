@@ -242,7 +242,8 @@ ndk::ScopedAStatus AudioControl::registerFocusListener(
         const shared_ptr<IFocusListener>& in_listener) {
 
     if (in_listener) {
-        std::atomic_store(&mFocusListener, in_listener);
+        std::lock_guard<std::mutex> lock(mLock);
+        mFocusListener = in_listener;
     } else {
         LOG(ERROR) << "Unexpected nullptr for listener resulting in no-op.";
     }
@@ -340,7 +341,8 @@ ndk::ScopedAStatus AudioControl::registerGainCallback(
         const std::shared_ptr<IAudioGainCallback>& in_callback) {
     LOG(DEBUG) << __func__;
     if (in_callback) {
-        std::atomic_store(&mAudioGainCallback, in_callback);
+        std::lock_guard<std::mutex> lock(mLock);
+        mAudioGainCallback = in_callback;
     } else {
         LOG(ERROR) << "Unexpected nullptr for audio gain callback resulting in no-op.";
     }
@@ -354,21 +356,20 @@ ndk::ScopedAStatus AudioControl::setModuleChangeCallback(
         LOG(ERROR) << __func__ << ": Callback is nullptr";
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_ARGUMENT);
     }
-    shared_ptr<IModuleChangeCallback> currentCallback = std::atomic_load(&mModuleChangeCallback);
-    if (currentCallback != nullptr) {
+    std::lock_guard<std::mutex> lock(mLock);
+    if (mModuleChangeCallback != nullptr) {
         LOG(ERROR) << __func__ << ": Module change callback was already registered";
         return ndk::ScopedAStatus::fromExceptionCode(EX_ILLEGAL_STATE);
     }
-    std::atomic_store(&mModuleChangeCallback, in_callback);
+    mModuleChangeCallback = in_callback;
     return ndk::ScopedAStatus::ok();
 }
 
 ndk::ScopedAStatus AudioControl::clearModuleChangeCallback() {
     LOG(DEBUG) << __func__;
-    shared_ptr<IModuleChangeCallback> currentCallback = std::atomic_load(&mModuleChangeCallback);
-    if (currentCallback != nullptr) {
-        shared_ptr<IModuleChangeCallback> nullCallback = nullptr;
-        std::atomic_store(&mModuleChangeCallback, nullCallback);
+    std::lock_guard<std::mutex> lock(mLock);
+    if (mModuleChangeCallback != nullptr) {
+        mModuleChangeCallback = nullptr;
         LOG(DEBUG) << __func__ << ": Unregistered successfully";
     } else {
         LOG(DEBUG) << __func__ << ": No callback registered, no-op";
@@ -451,15 +452,23 @@ binder_status_t AudioControl::dump(int fd, const char** args, uint32_t numArgs) 
 
 binder_status_t AudioControl::dumpsys(int fd) {
     dprintf(fd, "*%s*\n", LOG_TAG);
-    std::shared_ptr<IFocusListener> focusListener = std::atomic_load(&mFocusListener);
+    std::shared_ptr<IFocusListener> focusListener;
+    std::shared_ptr<IAudioGainCallback> audioGainCallback;
+    std::shared_ptr<IModuleChangeCallback> moduleChangeCallback;
+    {
+        std::lock_guard<std::mutex> lock(mLock);
+        focusListener = mFocusListener;
+        audioGainCallback = mAudioGainCallback;
+        moduleChangeCallback = mModuleChangeCallback;
+    }
     if (focusListener == nullptr) {
         dprintf(fd, "No focus listener registered\n");
     } else {
         dprintf(fd, "Focus listener registered\n");
     }
-    dprintf(fd, "AudioGainCallback %sregistered\n", (mAudioGainCallback == nullptr ? "NOT " : ""));
+    dprintf(fd, "AudioGainCallback %sregistered\n", (audioGainCallback == nullptr ? "NOT " : ""));
     dprintf(fd, "ModuleChangeCallback %sregistered\n",
-            (mModuleChangeCallback == nullptr ? "NOT " : ""));
+            (moduleChangeCallback == nullptr ? "NOT " : ""));
 
     AudioDeviceConfiguration configuration;
     ndk::ScopedAStatus status = getAudioDeviceConfiguration(&configuration);
@@ -578,7 +587,11 @@ binder_status_t AudioControl::cmdRequestFocus(int fd, const char** args, uint32_
     }
     AudioFocusChange focusGain = AudioFocusChange(focusGainValue);
 
-    std::shared_ptr<IFocusListener> focusListener = std::atomic_load(&mFocusListener);
+    std::shared_ptr<IFocusListener> focusListener;
+    {
+        std::lock_guard<std::mutex> lock(mLock);
+        focusListener = mFocusListener;
+    }
     if (focusListener == nullptr) {
         dprintf(fd, "Unable to request focus - no focus listener registered\n");
         return STATUS_BAD_VALUE;
@@ -614,7 +627,11 @@ binder_status_t AudioControl::cmdAbandonFocus(int fd, const char** args, uint32_
         return STATUS_BAD_VALUE;
     }
 
-    std::shared_ptr<IFocusListener> focusListener = std::atomic_load(&mFocusListener);
+    std::shared_ptr<IFocusListener> focusListener;
+    {
+        std::lock_guard<std::mutex> lock(mLock);
+        focusListener = mFocusListener;
+    }
     if (focusListener == nullptr) {
         dprintf(fd, "Unable to abandon focus - no focus listener registered\n");
         return STATUS_BAD_VALUE;
@@ -693,11 +710,16 @@ binder_status_t AudioControl::cmdRequestFocusWithMetaData(int fd, const char** a
     }
     AudioFocusChange focusGain = AudioFocusChange(focusGainValue);
 
-    if (mFocusListener == nullptr) {
+    std::shared_ptr<IFocusListener> focusListener;
+    {
+        std::lock_guard<std::mutex> lock(mLock);
+        focusListener = mFocusListener;
+    }
+    if (focusListener == nullptr) {
         dprintf(fd, "Unable to request focus - no focus listener registered\n");
         return STATUS_BAD_VALUE;
     }
-    mFocusListener->requestAudioFocusWithMetaData(trackMetadata, zoneId, focusGain);
+    focusListener->requestAudioFocusWithMetaData(trackMetadata, zoneId, focusGain);
     dprintf(fd, "Requested focus for metadata %s, zoneId %d, and focusGain %d\n",
             trackMetadata.toString().c_str(), zoneId, focusGain);
     return STATUS_OK;
@@ -726,12 +748,17 @@ binder_status_t AudioControl::cmdAbandonFocusWithMetaData(int fd, const char** a
         dprintf(fd, "Non-integer zoneId provided with request: %s\n", std::string(args[2]).c_str());
         return STATUS_BAD_VALUE;
     }
-    if (mFocusListener == nullptr) {
+    std::shared_ptr<IFocusListener> focusListener;
+    {
+        std::lock_guard<std::mutex> lock(mLock);
+        focusListener = mFocusListener;
+    }
+    if (focusListener == nullptr) {
         dprintf(fd, "Unable to abandon focus - no focus listener registered\n");
         return STATUS_BAD_VALUE;
     }
 
-    mFocusListener->abandonAudioFocusWithMetaData(trackMetadata, zoneId);
+    focusListener->abandonAudioFocusWithMetaData(trackMetadata, zoneId);
     dprintf(fd, "Abandoned focus for metadata %s and zoneId %d\n", trackMetadata.toString().c_str(),
             zoneId);
     return STATUS_OK;
@@ -782,7 +809,12 @@ binder_status_t AudioControl::cmdOnAudioDeviceGainsChanged(int fd, const char** 
         AudioGainConfigInfo agci{zoneId, deviceAddress, index};
         agcis.push_back(agci);
     }
-    if (mAudioGainCallback == nullptr) {
+    std::shared_ptr<IAudioGainCallback> audioGainCallback;
+    {
+        std::lock_guard<std::mutex> lock(mLock);
+        audioGainCallback = mAudioGainCallback;
+    }
+    if (audioGainCallback == nullptr) {
         dprintf(fd,
                 "Unable to trig audio gain callback for reasons=%s and gains=%s\n"
                 " - no audio gain callback registered\n",
@@ -790,7 +822,7 @@ binder_status_t AudioControl::cmdOnAudioDeviceGainsChanged(int fd, const char** 
         return STATUS_BAD_VALUE;
     }
 
-    mAudioGainCallback->onAudioDeviceGainsChanged(reasons, agcis);
+    audioGainCallback->onAudioDeviceGainsChanged(reasons, agcis);
     dprintf(fd, "Fired audio gain callback for reasons=%s and gains=%s\n",
             toEnumString(reasons).c_str(), toString(agcis).c_str());
     return STATUS_OK;
@@ -944,7 +976,11 @@ binder_status_t AudioControl::cmdOnAudioPortsChanged(int fd, const char** args, 
         ports.push_back(port);
     }
 
-    shared_ptr<IModuleChangeCallback> callback = std::atomic_load(&mModuleChangeCallback);
+    shared_ptr<IModuleChangeCallback> callback;
+    {
+        std::lock_guard<std::mutex> lock(mLock);
+        callback = mModuleChangeCallback;
+    }
     if (callback == nullptr) {
         dprintf(fd,
                 "Unable to trigger audio port callback for ports: %s \n"

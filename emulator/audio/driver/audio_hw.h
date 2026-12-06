@@ -78,6 +78,7 @@ struct generic_stream_out {
   pthread_cond_t write_wake;   // Protected by this->lock
   bool worker_standby;         // Protected by this->lock
   bool worker_exit;            // Protected by this->lock
+  bool worker_running;         // Protected by this->lock
 };
 
 struct oscillator {
@@ -109,6 +110,7 @@ struct generic_stream_in {
   pthread_cond_t worker_wake;  // Protected by this->lock
   bool worker_standby;         // Protected by this->lock
   bool worker_exit;            // Protected by this->lock
+  bool capture_broken;         // Protected by this->lock
 
    // Tone Oscillator
    struct oscillator oscillator; // Protected by this->lock

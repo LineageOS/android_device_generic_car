@@ -18,6 +18,7 @@
 // #define LOG_NDEBUG 0
 
 #include <errno.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -33,16 +34,16 @@ int audio_vbuffer_init(audio_vbuffer_t *audio_vbuffer, size_t frame_count,
     return -EINVAL;
   }
   audio_vbuffer->frame_size = frame_size;
-  audio_vbuffer->frame_count = frame_count;
-  size_t bytes = frame_count * frame_size;
+  // Usable capacity is frame_count - 1 due to single empty slot boundary.
+  // We increment frame_count by 1 to maintain the requested usable capacity.
+  audio_vbuffer->frame_count = frame_count + 1;
+  size_t bytes = audio_vbuffer->frame_count * frame_size;
   audio_vbuffer->data = calloc(bytes, 1);
   if (!audio_vbuffer->data) {
     return -ENOMEM;
   }
-  audio_vbuffer->head = 0;
-  audio_vbuffer->tail = 0;
-  audio_vbuffer->live = 0;
-  pthread_mutex_init(&audio_vbuffer->lock, (const pthread_mutexattr_t *)NULL);
+  atomic_init(&audio_vbuffer->head, 0);
+  atomic_init(&audio_vbuffer->tail, 0);
   return 0;
 }
 
@@ -51,7 +52,6 @@ int audio_vbuffer_destroy(audio_vbuffer_t *audio_vbuffer) {
     return -EINVAL;
   }
   free(audio_vbuffer->data);
-  pthread_mutex_destroy(&audio_vbuffer->lock);
   return 0;
 }
 
@@ -59,80 +59,73 @@ int audio_vbuffer_live(audio_vbuffer_t *audio_vbuffer) {
   if (!audio_vbuffer) {
     return -EINVAL;
   }
-  pthread_mutex_lock(&audio_vbuffer->lock);
-  int live = audio_vbuffer->live;
-  pthread_mutex_unlock(&audio_vbuffer->lock);
-  return live;
+  size_t head = atomic_load_explicit(&audio_vbuffer->head, memory_order_acquire);
+  size_t tail = atomic_load_explicit(&audio_vbuffer->tail, memory_order_acquire);
+  return (head - tail + audio_vbuffer->frame_count) % audio_vbuffer->frame_count;
 }
 
 int audio_vbuffer_dead(audio_vbuffer_t *audio_vbuffer) {
   if (!audio_vbuffer) {
     return -EINVAL;
   }
-  pthread_mutex_lock(&audio_vbuffer->lock);
-  int dead = audio_vbuffer->frame_count - audio_vbuffer->live;
-  pthread_mutex_unlock(&audio_vbuffer->lock);
-  return dead;
+  return audio_vbuffer->frame_count - 1 - audio_vbuffer_live(audio_vbuffer);
 }
 
 size_t audio_vbuffer_write(audio_vbuffer_t *audio_vbuffer, const void *buffer,
                            size_t frame_count) {
-  size_t frames_written = 0;
-  pthread_mutex_lock(&audio_vbuffer->lock);
+  size_t tail = atomic_load_explicit(&audio_vbuffer->tail, memory_order_acquire);
+  size_t head = atomic_load_explicit(&audio_vbuffer->head, memory_order_relaxed);
 
-  while (frame_count != 0) {
-    int frames = 0;
-    if (audio_vbuffer->live == 0 || audio_vbuffer->head > audio_vbuffer->tail) {
-      frames =
-          MIN(frame_count, audio_vbuffer->frame_count - audio_vbuffer->head);
-    } else if (audio_vbuffer->head < audio_vbuffer->tail) {
-      frames = MIN(frame_count, audio_vbuffer->tail - (audio_vbuffer->head));
-    } else {
-      ALOGV("%s audio_vbuffer is full", __func__);
-      break;
-    }
-    memcpy(
-        &audio_vbuffer->data[audio_vbuffer->head * audio_vbuffer->frame_size],
-        &((uint8_t *)buffer)[frames_written * audio_vbuffer->frame_size],
-        frames * audio_vbuffer->frame_size);
-    audio_vbuffer->live += frames;
-    frames_written += frames;
-    frame_count -= frames;
-    audio_vbuffer->head =
-        (audio_vbuffer->head + frames) % audio_vbuffer->frame_count;
+  size_t live = (head - tail + audio_vbuffer->frame_count) % audio_vbuffer->frame_count;
+  size_t free_space = audio_vbuffer->frame_count - 1 - live;
+
+  size_t to_write = MIN(frame_count, free_space);
+  if (to_write == 0) {
+    return 0;
   }
 
-  pthread_mutex_unlock(&audio_vbuffer->lock);
-  return frames_written;
+  size_t first_chunk = MIN(to_write, audio_vbuffer->frame_count - head);
+  memcpy(&audio_vbuffer->data[head * audio_vbuffer->frame_size],
+         buffer,
+         first_chunk * audio_vbuffer->frame_size);
+
+  if (first_chunk < to_write) {
+    size_t second_chunk = to_write - first_chunk;
+    memcpy(audio_vbuffer->data,
+           (const uint8_t *)buffer + first_chunk * audio_vbuffer->frame_size,
+           second_chunk * audio_vbuffer->frame_size);
+  }
+
+  atomic_store_explicit(&audio_vbuffer->head, (head + to_write) % audio_vbuffer->frame_count, memory_order_release);
+
+  return to_write;
 }
 
 size_t audio_vbuffer_read(audio_vbuffer_t *audio_vbuffer, void *buffer,
                           size_t frame_count) {
-  size_t frames_read = 0;
-  pthread_mutex_lock(&audio_vbuffer->lock);
+  size_t head = atomic_load_explicit(&audio_vbuffer->head, memory_order_acquire);
+  size_t tail = atomic_load_explicit(&audio_vbuffer->tail, memory_order_relaxed);
 
-  while (frame_count != 0) {
-    int frames = 0;
-    if (audio_vbuffer->live == audio_vbuffer->frame_count ||
-        audio_vbuffer->tail > audio_vbuffer->head) {
-      frames =
-          MIN(frame_count, audio_vbuffer->frame_count - audio_vbuffer->tail);
-    } else if (audio_vbuffer->tail < audio_vbuffer->head) {
-      frames = MIN(frame_count, audio_vbuffer->head - audio_vbuffer->tail);
-    } else {
-      break;
-    }
-    memcpy(
-        &((uint8_t *)buffer)[frames_read * audio_vbuffer->frame_size],
-        &audio_vbuffer->data[audio_vbuffer->tail * audio_vbuffer->frame_size],
-        frames * audio_vbuffer->frame_size);
-    audio_vbuffer->live -= frames;
-    frames_read += frames;
-    frame_count -= frames;
-    audio_vbuffer->tail =
-        (audio_vbuffer->tail + frames) % audio_vbuffer->frame_count;
+  size_t live = (head - tail + audio_vbuffer->frame_count) % audio_vbuffer->frame_count;
+
+  size_t to_read = MIN(frame_count, live);
+  if (to_read == 0) {
+    return 0;
   }
 
-  pthread_mutex_unlock(&audio_vbuffer->lock);
-  return frames_read;
+  size_t first_chunk = MIN(to_read, audio_vbuffer->frame_count - tail);
+  memcpy(buffer,
+         &audio_vbuffer->data[tail * audio_vbuffer->frame_size],
+         first_chunk * audio_vbuffer->frame_size);
+
+  if (first_chunk < to_read) {
+    size_t second_chunk = to_read - first_chunk;
+    memcpy((uint8_t *)buffer + first_chunk * audio_vbuffer->frame_size,
+           audio_vbuffer->data,
+           second_chunk * audio_vbuffer->frame_size);
+  }
+
+  atomic_store_explicit(&audio_vbuffer->tail, (tail + to_read) % audio_vbuffer->frame_count, memory_order_release);
+
+  return to_read;
 }

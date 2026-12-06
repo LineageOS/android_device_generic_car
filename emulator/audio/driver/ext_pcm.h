@@ -40,6 +40,11 @@ struct ext_pcm {
   struct ext_mixer_pipeline mixer_pipeline;
   pthread_t mixer_thread;
   Hashmap *mixer_pipeline_map;
+  unsigned int card;
+  unsigned int device;
+  unsigned int flags;
+  struct pcm_config config;
+  char last_error[256];
 };
 
 struct ext_pcm *ext_pcm_open(unsigned int card, unsigned int device,

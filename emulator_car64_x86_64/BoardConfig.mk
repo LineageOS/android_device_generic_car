@@ -24,8 +24,12 @@ ifeq (true,$(ENABLE_CAR_USB_PASSTHROUGH))
 include device/generic/car/emulator/usbpt/BoardConfig.mk
 endif
 
-# Override BOARD_SUPER_PARTITION_SIZE to increase the mounted system partition.
-BOARD_SUPER_PARTITION_SIZE := 5856296960
+# Override BOARD_SUPER_PARTITION_SIZE to 5.0 GB container.
+BOARD_SUPER_PARTITION_SIZE := 5377097728
 
 # 5G (5 * 1024 * 1024 * 1024)
 BOARD_EMULATOR_DYNAMIC_PARTITIONS_SIZE = 5368709120
+
+# Enable STA + AP concurrency for car emulator
+WIFI_HAL_INTERFACE_COMBINATIONS := {{{STA}, 1}, {{AP}, 1}, {{P2P}, 1}}
+
